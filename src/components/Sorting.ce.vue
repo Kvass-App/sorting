@@ -66,6 +66,17 @@ const labelsComp = computed(() => {
 const buildMode = computed(() => {
   return props.mode === 'build'
 })
+
+// limit.min 0 -> added by default and can not be added again
+// limit.min 1 -> added by default and can be added again
+function isDefault(item) {
+  return [0, 1].includes(item?.limit?.min)
+}
+
+// same filter as the Add dialog
+const addableFields = computed(() => {
+  return fields.value.filter((i) => i?.limit?.min !== 0)
+})
 function findCurrentIndex(current, items) {
   return items.findIndex((item) => item.key === current.key)
 }
@@ -129,10 +140,7 @@ watch(
       //filter out items that is added maximum times from the limt
       if (buildMode.value) {
         if (!value?.length) {
-          addedItems = fields.value.filter((i) => {
-            if (i?.limit?.min === 0) return true
-            return false
-          })
+          addedItems = fields.value.filter(isDefault)
         }
 
         fields.value = fields.value.filter((item) => {
@@ -153,8 +161,22 @@ watch(
   },
 )
 
+function getUniqueKey(key) {
+  const keys = items.value.map((i) => i.key)
+  if (!keys.includes(key)) return key
+
+  const numbers = keys
+    .filter((k) => k.startsWith(`${key}-`))
+    .map((k) => k.slice(key.length + 1))
+    .filter((suffix) => /^\d+$/.test(suffix))
+    .map(Number)
+
+  return `${key}-${Math.max(0, ...numbers) + 1}`
+}
+
 function addUpdate(item) {
-  if (item) {
+  // nothing selected in the Add dialog
+  if (item?.key) {
     let key = item.key
 
     const count = items.value.filter(
@@ -164,9 +186,7 @@ function addUpdate(item) {
     //filter out form fields of max
     updateFields(item, count.length)
 
-    if (count?.length) {
-      key = `${key}-${count.length}`
-    }
+    key = getUniqueKey(key)
 
     items.value.push({
       ...item,
@@ -181,6 +201,19 @@ function addUpdate(item) {
 
 function remove(item) {
   items.value = items.value.filter((i) => i.key !== item.key)
+
+  // a field that was added maximum times is removed from fields -> make it addable again
+  const key = item.data?.reference || item.key
+  if (fields.value.some((i) => i.key === key)) return
+
+  const config = JSON.parse(props.config || '[]')
+  const field = config.find((i) => i.key === key)
+  if (!field) return
+
+  const order = config.map((i) => i.key)
+  fields.value = [...fields.value, { data: {}, ...field, id: field.key }].sort(
+    (a, b) => order.indexOf(a.key) - order.indexOf(b.key),
+  )
 }
 
 function updateFields(item, count) {
@@ -327,11 +360,12 @@ const update = (state) => {
       <template v-if="buildMode">
         <Add
           v-if="add"
-          :items="fields"
+          :items="addableFields"
           @update="addUpdate"
           :labels="labelsComp"
         ></Add>
         <Button
+          v-if="addableFields.length"
           class="kvass-sorting__draggable-add"
           label="Legg til"
           icon="fa-pro-solid:plus-circle"

@@ -34,6 +34,7 @@
           label="Legg til"
           icon-right="fa-pro-regular:arrow-right"
           variant="primary"
+          :disabled="!selected.key"
           @click="() => update(false)"
         />
       </Flex>
